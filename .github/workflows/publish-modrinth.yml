@@ -88,7 +88,7 @@ jobs:
             exit 0
           fi
 
-          USER_JSON=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" https://api.modrinth.com/v2/user || true)
+          USER_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" https://api.modrinth.com/v2/user || true)
           USER_ID=$(printf '%s' "${USER_JSON}" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "${USER_ID}" ]; then
             warn_or_fail "Could not read the Modrinth account for MODRINTH_TOKEN: ${USER_JSON}"
@@ -96,7 +96,7 @@ jobs:
           USERNAME=$(printf '%s' "${USER_JSON}" | jq -r '.username')
           echo "Token account: ${USERNAME} (${USER_ID})"
 
-          PROJECTS=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/user/${USER_ID}/projects" || true)
+          PROJECTS=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/user/${USER_ID}/projects" || true)
           COUNT=$(printf '%s' "${PROJECTS}" | jq 'if type == "array" then length else -1 end' 2>/dev/null || echo -1)
           if [ "${COUNT}" -lt 0 ]; then
             warn_or_fail "Could not list the Modrinth projects for ${USERNAME}: ${PROJECTS}"
@@ -128,7 +128,7 @@ jobs:
               --arg issues "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues" \
               '{title: $title, slug: $slug, description: $description, body: $body, categories: ["utility"], additional_categories: ["management"], source_url: $source, issues_url: $issues, license_id: "GPL-3.0-only", project_type: "mod", client_side: "required", server_side: "unsupported", is_draft: true, requested_status: "approved", initial_versions: []}')
             RESPONSE=$(curl -sS -X POST https://api.modrinth.com/v2/project \
-              -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
+              -H "Authorization: ${MODRINTH_TOKEN}" \
               -F "data=${PAYLOAD}" || true)
             PROJECT_ID=$(printf '%s' "${RESPONSE}" | jq -r '.id // empty' 2>/dev/null || true)
             if [ -z "${PROJECT_ID}" ]; then
@@ -153,7 +153,7 @@ jobs:
         if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
         run: |
           set -euo pipefail
-          PROJECT_JSON=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
+          PROJECT_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
           STATUS=$(printf '%s' "${PROJECT_JSON}" | jq -r '.status // empty' 2>/dev/null || true)
           if [ -z "${STATUS}" ]; then
             echo "::error::Could not read the Modrinth project ${MODRINTH_PROJECT_ID}: ${PROJECT_JSON}"
@@ -162,7 +162,7 @@ jobs:
           echo "Modrinth project status: ${STATUS}"
           if [ "${STATUS}" = "draft" ]; then
             HTTP_CODE=$(curl -sS -o /tmp/modrinth-submit.out -w "%{http_code}" -X PATCH "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" \
-              -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
+              -H "Authorization: ${MODRINTH_TOKEN}" \
               -H "Content-Type: application/json" \
               -d '{"status":"processing","requested_status":"approved"}')
             if [ "${HTTP_CODE}" != "204" ]; then
