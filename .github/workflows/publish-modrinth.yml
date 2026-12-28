@@ -140,7 +140,7 @@ jobs:
             '{title: $title, slug: $slug, description: $description, body: $body, categories: ["utility"], additional_categories: ["management"], source_url: $source, issues_url: $issues, license_id: "GPL-3.0-only", project_type: "mod", client_side: "required", server_side: "unsupported", is_draft: true, requested_status: "approved", initial_versions: []}')
           RESPONSE=$(curl -sS -X POST https://api.modrinth.com/v2/project \
             -H "Authorization: ${MODRINTH_TOKEN}" \
-            -F "data=${PAYLOAD}" || true)
+            --form-string "data=${PAYLOAD}" || true)
           PROJECT_ID=$(printf '%s' "${RESPONSE}" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "${PROJECT_ID}" ]; then
             echo "::error::Could not create the Modrinth project draft: ${RESPONSE}. MODRINTH_TOKEN must be valid with the PROJECT_CREATE scope; if a draft with slug ${EXPECTED_SLUG} already exists, add PROJECT_READ or set project_id."
