@@ -154,16 +154,21 @@ If settings JSON is corrupt, the port falls back to defaults. A saved target ver
 Two workflows are included:
 
 - `.github/workflows/build.yml` builds and tests all three ports on every push and pull request, and uploads the three jars as workflow artifacts.
-- `.github/workflows/publish-modrinth.yml` publishes the three jars to Modrinth when a GitHub Release is published. It can also be started manually from the Actions tab; set `dry_run` to `true` to build the upload files without publishing.
+- `.github/workflows/publish-modrinth.yml` publishes the three jars to Modrinth when a GitHub Release is published. It can also be started manually from the Actions tab.
 
 To enable automatic Modrinth publishing:
 
-1. Create a Minecraft project on Modrinth with the `ornithe` loader and game versions `b1.7.3`, `1.8.9`, and `1.12.2`.
-2. Create a Modrinth personal access token with the project write scope.
-3. Add two repository secrets under Settings, Secrets and variables, Actions:
-   - `MODRINTH_TOKEN`: the Modrinth personal access token.
-   - `MODRINTH_PROJECT_ID`: the Modrinth project ID (or slug).
-4. Bump `version` in `gradle.properties`, add a `## <version>` section at the top of `CHANGELOG.md`, commit, and publish a GitHub Release.
+1. Create a Modrinth personal access token with the `PROJECT_CREATE`, `PROJECT_WRITE`, `VERSION_CREATE`, and `PROJECT_READ` scopes. (`USER_READ` lets the workflow find the token's account when `MODRINTH_PROJECT_ID` is not set.)
+2. Add the repository secret `MODRINTH_TOKEN` under Settings, Secrets and variables, Actions.
+3. The workflow looks for a project with slug `viafabricornithe` on the token's account. If the account has no Modrinth project yet, run Actions, Publish to Modrinth, Run workflow with `create_project=true`: this creates the draft project from `MODRINTH.md` with source links, then the version uploads add the `ornithe` loader, the game versions, and the jars. To publish to a different project, or when the account has other projects, set the repository secret `MODRINTH_PROJECT_ID` (or the manual `project_id` input) to the project ID or slug.
+4. After a live run uploads the versions, the workflow submits a draft project for Modrinth review.
+5. Bump `version` in `gradle.properties`, add a `## <version>` section at the top of `CHANGELOG.md`, commit, and publish a GitHub Release.
+
+Manual run inputs:
+
+- `dry_run=true` builds the upload files and does not upload versions or change Modrinth. If `MODRINTH_TOKEN` is set, the log lists the token account and its projects.
+- `create_project=true` creates the draft Modrinth project from `MODRINTH.md` when the token account has no project yet (live runs only).
+- `project_id=<id-or-slug>` publishes to that Modrinth project for this run.
 
 The publish workflow runs `./gradlew publishModrinthAll`, which uploads in order:
 
@@ -171,7 +176,7 @@ The publish workflow runs `./gradlew publishModrinthAll`, which uploads in order
 - 1.8.9: version `1.0.0-mc1.8.9`, game version `1.8.9`, loader `ornithe`.
 - 1.12.2: version `1.0.0-mc1.12.2`, game version `1.12.2`, loader `ornithe`.
 
-Each version also includes the matching sources jar. The version number comes from the Gradle `version` plus the Minecraft version, and the changelog comes from the first `## ` section of `CHANGELOG.md`. If the Modrinth token is missing, the publish tasks only dry-run and copy the upload files into `build/publishMods/`.
+Each version also includes the matching sources jar, and is marked client-only. The version number comes from the Gradle `version` plus the Minecraft version, and the changelog comes from the first `## ` section of `CHANGELOG.md`. If the Modrinth token is missing, the publish tasks only dry-run and copy the upload files into `build/publishMods/`.
 
 To publish from a local machine instead:
 
@@ -187,13 +192,17 @@ Checks run on this project:
 - Integration tests that start real ViaProxy 3.5.1 (Beta 1.7.3 with the embedded Beta2Release plugin, and the 1.8.9/1.12.2 shared core), confirm the local bridge port becomes reachable, request a Microsoft device-code link and code, and cancel login. A live download test of ViaProxy 3.5.1 from GitHub passed with SHA-256 verification and reusable cache.
 - A unit test confirming that with online mode on, native Beta 1.7.3 resolves through the bridge and reports a missing Microsoft account instead of connecting directly.
 - Inspection of the built jars: accessor field names, redirect targets, and mixin method names are remapped to Ornithe Gen2 intermediary names; `fabric.mod.json` carries `1.0.0+mcb1.7.3`, `1.0.0+mc1.8.9`, and `1.0.0+mc1.12.2`; metadata, language files, license, and notices are included; the Beta 1.7.3 jar contains the embedded plugin and texture pack and the 1.8.9/1.12.2 jars do not.
-- Development client runs from earlier work on the same code base (before the General settings row, version-picker footer, compact settings layout, and native badge color changes in this release):
+- Beta 1.7.3 development client check at the default window size (854x480 window, GUI scale 2, 427x240) with online mode on and saved servers for `b1.7-b1.7.3` and `1.20.3-1.20.4`:
+  - the General settings tab showed all six rows ("Save selected protocol version", "Auto-download ViaProxy bridge", "Online mode (Microsoft account)" On, "BetaCraft authentication" On, "Ignore packet translation errors", "Bridge start timeout"), the "Microsoft Account: Not Logged In" button, and the "Done" button, with no overlap or clipping;
+  - the version selection screen footer showed "ViaProxy bridge: b1.7-b1.7.3", both globally and in the per-server picker for Native Beta;
+  - the Servers screen showed the native `b1.7-b1.7.3` override in yellow as "Server version: b1.7-b1.7.3", and the Edit Server screen showed the yellow "ViaProxy bridge: b1.7-b1.7.3" hint.
+- Other development client runs from earlier work on the same code base (before the General settings row, version-picker footer, compact settings layout, and native badge color changes in this release):
   - Beta 1.7.3: Title, version, settings, and servers screens rendered; a saved server with override `1.20.3-1.20.4` joined through the bridge; Beta2Release accepted the Beta 1.7.3 client and translated to 1.12.2 and then 1.20.3-1.20.4; a local dummy backend received a 1.20.3-1.20.4 handshake and login start; the Connect screen showed the ViaProxy ready status; the modern texture pack was installed and toggled in the resource manager; Microsoft login started and Cancel Login ended it.
   - 1.8.9 and 1.12.2 (Java 8 game runtime): Title, version, settings, and Multiplayer screens rendered with the `VFP`/`Version` buttons, footer version, and `VFP: 1.20.3-1.20.4` badge; joining a saved server with that override started ViaProxy on Java 21 and logged `[1.8.x <-> 1.20.3-1.20.4]` and `[1.12.2 <-> 1.20.3-1.20.4]`; a local dummy backend received a protocol 765 handshake and login start for both ports.
 - The Modrinth publish tasks ran in dry-run mode without credentials, and again with dummy `MODRINTH_TOKEN`/`MODRINTH_PROJECT_ID` values plus `-PmodrinthDryRun=true`. Both runs produced the upload files (release jars identical to `build/libs`, plus sources jars) for all three versions, in order.
 - The GitHub Actions Build workflow builds, tests, and uploads all three jars on pushes to `main`.
 
-Not verified interactively: saving a server with text input in the running client, a full join and play session on a real remote server, completing Microsoft sign-in and joining a real online-mode server (including a BetaCraft-authenticated Classic server or a native Beta 1.7.3 online-mode server), the built production jars in an external launcher instance, and platforms other than Windows. The new General settings row ("BetaCraft authentication"), the shortened setting labels, the compact settings rows, the 1.7.3 version-picker footer change, and the native badge color change were not viewed in a running client; they were checked by compile, tests, and layout calculations only. A real Modrinth upload was not run from this workspace (no token or project ID was provided here); use the Actions dry run and the first release to verify the live upload.
+Not verified interactively: saving a server with text input in the running client, a full join and play session on a real remote server, completing Microsoft sign-in and joining a real online-mode server (including a BetaCraft-authenticated Classic server or a native Beta 1.7.3 online-mode server), the built production jars in an external launcher instance, and platforms other than Windows.
 
 ## License
 

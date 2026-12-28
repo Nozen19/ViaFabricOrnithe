@@ -68,5 +68,6 @@ publishMods {
 		accessToken.set(rootProject.ext.modrinthToken)
 		additionalFiles.from(sourcesJar.archiveFile)
 		minecraftVersions.add('1.8.9')
+		environment = me.modmuss50.mpp.platforms.modrinth.ModrinthEnvironment.CLIENT_ONLY
 	}
 }

@@ -6,9 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Build the Modrinth upload files without publishing (true or false)'
+        description: 'Build the Modrinth upload files without uploading versions (true or false)'
         required: false
         default: 'false'
+      create_project:
+        description: 'Create the Modrinth project if the token account has none (true or false)'
+        required: false
+        default: 'false'
+      project_id:
+        description: 'Modrinth project ID or slug to use for this run (optional)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -18,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-      MODRINTH_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,21 +50,127 @@ jobs:
       - name: Build and test all three ports
         run: ./gradlew build --no-daemon --console=plain
 
-      - name: Check Modrinth credentials
-        if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
+      - name: Resolve Modrinth project
+        env:
+          CONFIGURED_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
+          PROJECT_OVERRIDE: ${{ inputs.project_id || '' }}
+          CREATE_PROJECT: ${{ inputs.create_project || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: |
-          if [ -z "$MODRINTH_TOKEN" ]; then
-            echo "::error::Add the repository secret MODRINTH_TOKEN (Modrinth personal access token with the project write scope)."
+          set -euo pipefail
+          EXPECTED_SLUG="viafabricornithe"
+
+          warn_or_fail() {
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "::warning::$1"
+              exit 0
+            fi
+            echo "::error::$1"
+            exit 1
+          }
+
+          if [ -z "${MODRINTH_TOKEN}" ]; then
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "MODRINTH_TOKEN is not set. The dry run will only build the upload files."
+              exit 0
+            fi
+            echo "::error::Add the repository secret MODRINTH_TOKEN (Modrinth personal access token with PROJECT_CREATE, PROJECT_WRITE and VERSION_CREATE scopes)."
             exit 1
           fi
-          if [ -z "$MODRINTH_PROJECT_ID" ]; then
-            echo "::error::Add the repository secret MODRINTH_PROJECT_ID (the Modrinth project ID or slug)."
-            exit 1
+          if [ -n "${CONFIGURED_PROJECT_ID}" ]; then
+            echo "MODRINTH_PROJECT_ID=${CONFIGURED_PROJECT_ID}" >> "${GITHUB_ENV}"
+            echo "Using configured Modrinth project secret: ${CONFIGURED_PROJECT_ID}"
+            exit 0
           fi
+          if [ -n "${PROJECT_OVERRIDE}" ]; then
+            echo "MODRINTH_PROJECT_ID=${PROJECT_OVERRIDE}" >> "${GITHUB_ENV}"
+            echo "Using manual Modrinth project input: ${PROJECT_OVERRIDE}"
+            exit 0
+          fi
+
+          USER_JSON=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" https://api.modrinth.com/v2/user || true)
+          USER_ID=$(printf '%s' "${USER_JSON}" | jq -r '.id // empty' 2>/dev/null || true)
+          if [ -z "${USER_ID}" ]; then
+            warn_or_fail "Could not read the Modrinth account for MODRINTH_TOKEN: ${USER_JSON}"
+          fi
+          USERNAME=$(printf '%s' "${USER_JSON}" | jq -r '.username')
+          echo "Token account: ${USERNAME} (${USER_ID})"
+
+          PROJECTS=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/user/${USER_ID}/projects" || true)
+          COUNT=$(printf '%s' "${PROJECTS}" | jq 'if type == "array" then length else -1 end' 2>/dev/null || echo -1)
+          if [ "${COUNT}" -lt 0 ]; then
+            warn_or_fail "Could not list the Modrinth projects for ${USERNAME}: ${PROJECTS}"
+          fi
+          echo "Projects on account: ${COUNT}"
+          printf '%s' "${PROJECTS}" | jq -r '.[] | "- \(.slug) (\(.id)) [\(.status // "unknown")] \(.title)"'
+
+          MATCH=$(printf '%s' "${PROJECTS}" | jq -r --arg slug "${EXPECTED_SLUG}" '[.[] | select(.slug == $slug)][0].id // empty')
+          if [ -n "${MATCH}" ]; then
+            echo "MODRINTH_PROJECT_ID=${MATCH}" >> "${GITHUB_ENV}"
+            echo "Resolved Modrinth project by slug: ${EXPECTED_SLUG} (${MATCH})"
+            exit 0
+          fi
+          if [ "${COUNT}" -eq 0 ]; then
+            if [ "${CREATE_PROJECT}" != "true" ]; then
+              warn_or_fail "The token account has no Modrinth project. Run this workflow with create_project=true to create the draft project first."
+            fi
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "::notice::The token account has no Modrinth project yet. A live run with create_project=true will create the draft project."
+              exit 0
+            fi
+
+            PAYLOAD=$(jq -n \
+              --arg title "ViaFabricPlus Ornithe" \
+              --arg slug "${EXPECTED_SLUG}" \
+              --arg description "Unofficial ViaFabricPlus ports for Minecraft Beta 1.7.3, 1.8.9 and 1.12.2 on Ornithe. Version selection, per-server overrides, ViaProxy bridging, and online-mode support." \
+              --rawfile body MODRINTH.md \
+              --arg source "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+              --arg issues "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues" \
+              '{title: $title, slug: $slug, description: $description, body: $body, categories: ["utility"], additional_categories: ["management"], source_url: $source, issues_url: $issues, license_id: "GPL-3.0-only", project_type: "mod", client_side: "required", server_side: "unsupported", is_draft: true, requested_status: "approved", initial_versions: []}')
+            RESPONSE=$(curl -sS -X POST https://api.modrinth.com/v2/project \
+              -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
+              -F "data=${PAYLOAD}" || true)
+            PROJECT_ID=$(printf '%s' "${RESPONSE}" | jq -r '.id // empty' 2>/dev/null || true)
+            if [ -z "${PROJECT_ID}" ]; then
+              echo "::error::Modrinth did not return a project ID: ${RESPONSE}"
+              exit 1
+            fi
+            echo "MODRINTH_PROJECT_ID=${PROJECT_ID}" >> "${GITHUB_ENV}"
+            echo "Created Modrinth project draft: ${PROJECT_ID}"
+            exit 0
+          fi
+          if [ "${COUNT}" -eq 1 ]; then
+            FOUND=$(printf '%s' "${PROJECTS}" | jq -r '.[0] | "\(.slug) (\(.id))"')
+            warn_or_fail "The token account has one Modrinth project (${FOUND}) but its slug is not ${EXPECTED_SLUG}. Rerun with project_id set to that ID or slug, or add the repository secret MODRINTH_PROJECT_ID, to publish to it."
+          fi
+          warn_or_fail "The token account has more than one Modrinth project and none has slug ${EXPECTED_SLUG}. Rerun with project_id set to the wanted ID or slug, or add the repository secret MODRINTH_PROJECT_ID."
 
       - name: Publish to Modrinth
         if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
         run: ./gradlew publishModrinthAll --no-daemon --no-parallel --console=plain
+
+      - name: Submit Modrinth project for review
+        if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
+        run: |
+          set -euo pipefail
+          PROJECT_JSON=$(curl -sS -H "Authorization: Bearer ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
+          STATUS=$(printf '%s' "${PROJECT_JSON}" | jq -r '.status // empty' 2>/dev/null || true)
+          if [ -z "${STATUS}" ]; then
+            echo "::error::Could not read the Modrinth project ${MODRINTH_PROJECT_ID}: ${PROJECT_JSON}"
+            exit 1
+          fi
+          echo "Modrinth project status: ${STATUS}"
+          if [ "${STATUS}" = "draft" ]; then
+            HTTP_CODE=$(curl -sS -o /tmp/modrinth-submit.out -w "%{http_code}" -X PATCH "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" \
+              -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"processing","requested_status":"approved"}')
+            if [ "${HTTP_CODE}" != "204" ]; then
+              echo "::error::Could not submit the Modrinth project for review (HTTP ${HTTP_CODE}): $(cat /tmp/modrinth-submit.out)"
+              exit 1
+            fi
+            echo "Submitted the Modrinth project for review."
+          fi
 
       - name: Dry-run Modrinth upload
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true' }}

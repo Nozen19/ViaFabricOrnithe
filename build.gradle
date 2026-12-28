@@ -189,6 +189,7 @@ publishMods {
 		accessToken.set(rootProject.ext.modrinthToken)
 		additionalFiles.from(sourcesJar.archiveFile)
 		minecraftVersions.add('b1.7.3')
+		environment = me.modmuss50.mpp.platforms.modrinth.ModrinthEnvironment.CLIENT_ONLY
 	}
 }
 
