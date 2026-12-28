@@ -10,7 +10,7 @@ on:
         required: false
         default: 'false'
       create_project:
-        description: 'Create the Modrinth project if the token account has none (true or false)'
+        description: 'Create the Modrinth project if the slug is not found (true or false)'
         required: false
         default: 'false'
       project_id:
@@ -94,76 +94,61 @@ jobs:
               echo "MODRINTH_TOKEN is not set. The dry run will only build the upload files."
               exit 0
             fi
-            echo "::error::Add the repository secret MODRINTH_TOKEN (Modrinth personal access token with PROJECT_CREATE, PROJECT_WRITE and VERSION_CREATE scopes)."
+            echo "::error::Add the repository secret MODRINTH_TOKEN (Modrinth personal access token with PROJECT_CREATE, PROJECT_READ, PROJECT_WRITE and VERSION_CREATE scopes)."
             exit 1
           fi
           if [ -n "${CONFIGURED_PROJECT_ID}" ]; then
             echo "MODRINTH_PROJECT_ID=${CONFIGURED_PROJECT_ID}" >> "${GITHUB_ENV}"
+            echo "CREATED_PROJECT=false" >> "${GITHUB_ENV}"
             echo "Using configured Modrinth project secret: ${CONFIGURED_PROJECT_ID}"
             exit 0
           fi
           if [ -n "${PROJECT_OVERRIDE}" ]; then
             echo "MODRINTH_PROJECT_ID=${PROJECT_OVERRIDE}" >> "${GITHUB_ENV}"
+            echo "CREATED_PROJECT=false" >> "${GITHUB_ENV}"
             echo "Using manual Modrinth project input: ${PROJECT_OVERRIDE}"
             exit 0
           fi
 
-          USER_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" https://api.modrinth.com/v2/user || true)
-          USER_ID=$(printf '%s' "${USER_JSON}" | jq -r '.id // empty' 2>/dev/null || true)
-          if [ -z "${USER_ID}" ]; then
-            warn_or_fail "Modrinth rejected MODRINTH_TOKEN: ${USER_JSON}. Replace the repository secret with a new personal access token from https://modrinth.com/settings/account with the PROJECT_CREATE, PROJECT_WRITE, VERSION_CREATE and PROJECT_READ scopes."
-          fi
-          USERNAME=$(printf '%s' "${USER_JSON}" | jq -r '.username')
-          echo "Token account: ${USERNAME} (${USER_ID})"
-
-          PROJECTS=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/user/${USER_ID}/projects" || true)
-          COUNT=$(printf '%s' "${PROJECTS}" | jq 'if type == "array" then length else -1 end' 2>/dev/null || echo -1)
-          if [ "${COUNT}" -lt 0 ]; then
-            warn_or_fail "Could not list the Modrinth projects for ${USERNAME}: ${PROJECTS}"
-          fi
-          echo "Projects on account: ${COUNT}"
-          printf '%s' "${PROJECTS}" | jq -r '.[] | "- \(.slug) (\(.id)) [\(.status // "unknown")] \(.title)"'
-
-          MATCH=$(printf '%s' "${PROJECTS}" | jq -r --arg slug "${EXPECTED_SLUG}" '[.[] | select(.slug == $slug)][0].id // empty')
-          if [ -n "${MATCH}" ]; then
-            echo "MODRINTH_PROJECT_ID=${MATCH}" >> "${GITHUB_ENV}"
-            echo "Resolved Modrinth project by slug: ${EXPECTED_SLUG} (${MATCH})"
-            exit 0
-          fi
-          if [ "${COUNT}" -eq 0 ]; then
-            if [ "${CREATE_PROJECT}" != "true" ]; then
-              warn_or_fail "The token account has no Modrinth project. Run this workflow with create_project=true to create the draft project first."
-            fi
-            if [ "${DRY_RUN}" = "true" ]; then
-              echo "::notice::The token account has no Modrinth project yet. A live run with create_project=true will create the draft project."
+          LOOKUP_FILE="/tmp/modrinth-project-lookup.json"
+          LOOKUP_CODE=$(curl -sSL -o "${LOOKUP_FILE}" -w "%{http_code}" -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${EXPECTED_SLUG}" || echo "000")
+          if [ "${LOOKUP_CODE}" = "200" ]; then
+            MATCH=$(jq -r '.id // empty' "${LOOKUP_FILE}" 2>/dev/null || true)
+            if [ -n "${MATCH}" ]; then
+              echo "MODRINTH_PROJECT_ID=${MATCH}" >> "${GITHUB_ENV}"
+              echo "CREATED_PROJECT=false" >> "${GITHUB_ENV}"
+              echo "Resolved Modrinth project by slug: ${EXPECTED_SLUG} (${MATCH})"
               exit 0
             fi
+          fi
 
-            PAYLOAD=$(jq -n \
-              --arg title "ViaFabricPlus Ornithe" \
-              --arg slug "${EXPECTED_SLUG}" \
-              --arg description "Unofficial ViaFabricPlus ports for Minecraft Beta 1.7.3, 1.8.9 and 1.12.2 on Ornithe. Version selection, per-server overrides, ViaProxy bridging, and online-mode support." \
-              --rawfile body MODRINTH.md \
-              --arg source "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-              --arg issues "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues" \
-              '{title: $title, slug: $slug, description: $description, body: $body, categories: ["utility"], additional_categories: ["management"], source_url: $source, issues_url: $issues, license_id: "GPL-3.0-only", project_type: "mod", client_side: "required", server_side: "unsupported", is_draft: true, requested_status: "approved", initial_versions: []}')
-            RESPONSE=$(curl -sS -X POST https://api.modrinth.com/v2/project \
-              -H "Authorization: ${MODRINTH_TOKEN}" \
-              -F "data=${PAYLOAD}" || true)
-            PROJECT_ID=$(printf '%s' "${RESPONSE}" | jq -r '.id // empty' 2>/dev/null || true)
-            if [ -z "${PROJECT_ID}" ]; then
-              echo "::error::Modrinth did not return a project ID: ${RESPONSE}"
-              exit 1
-            fi
-            echo "MODRINTH_PROJECT_ID=${PROJECT_ID}" >> "${GITHUB_ENV}"
-            echo "Created Modrinth project draft: ${PROJECT_ID}"
+          if [ "${CREATE_PROJECT}" != "true" ]; then
+            warn_or_fail "No Modrinth project with slug ${EXPECTED_SLUG} was found (HTTP ${LOOKUP_CODE}). Run this workflow with create_project=true to create the draft project, or set project_id or the repository secret MODRINTH_PROJECT_ID."
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "::notice::No Modrinth project with slug ${EXPECTED_SLUG} was found. A live run with create_project=true will create the draft project."
             exit 0
           fi
-          if [ "${COUNT}" -eq 1 ]; then
-            FOUND=$(printf '%s' "${PROJECTS}" | jq -r '.[0] | "\(.slug) (\(.id))"')
-            warn_or_fail "The token account has one Modrinth project (${FOUND}) but its slug is not ${EXPECTED_SLUG}. Rerun with project_id set to that ID or slug, or add the repository secret MODRINTH_PROJECT_ID, to publish to it."
+
+          PAYLOAD=$(jq -n \
+            --arg title "ViaFabricPlus Ornithe" \
+            --arg slug "${EXPECTED_SLUG}" \
+            --arg description "Unofficial ViaFabricPlus ports for Minecraft Beta 1.7.3, 1.8.9 and 1.12.2 on Ornithe. Version selection, per-server overrides, ViaProxy bridging, and online-mode support." \
+            --rawfile body MODRINTH.md \
+            --arg source "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --arg issues "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues" \
+            '{title: $title, slug: $slug, description: $description, body: $body, categories: ["utility"], additional_categories: ["management"], source_url: $source, issues_url: $issues, license_id: "GPL-3.0-only", project_type: "mod", client_side: "required", server_side: "unsupported", is_draft: true, requested_status: "approved", initial_versions: []}')
+          RESPONSE=$(curl -sS -X POST https://api.modrinth.com/v2/project \
+            -H "Authorization: ${MODRINTH_TOKEN}" \
+            -F "data=${PAYLOAD}" || true)
+          PROJECT_ID=$(printf '%s' "${RESPONSE}" | jq -r '.id // empty' 2>/dev/null || true)
+          if [ -z "${PROJECT_ID}" ]; then
+            echo "::error::Could not create the Modrinth project draft: ${RESPONSE}. MODRINTH_TOKEN must be valid with the PROJECT_CREATE scope; if a draft with slug ${EXPECTED_SLUG} already exists, add PROJECT_READ or set project_id."
+            exit 1
           fi
-          warn_or_fail "The token account has more than one Modrinth project and none has slug ${EXPECTED_SLUG}. Rerun with project_id set to the wanted ID or slug, or add the repository secret MODRINTH_PROJECT_ID."
+          echo "MODRINTH_PROJECT_ID=${PROJECT_ID}" >> "${GITHUB_ENV}"
+          echo "CREATED_PROJECT=true" >> "${GITHUB_ENV}"
+          echo "Created Modrinth project draft: ${PROJECT_ID}"
 
       - name: Publish to Modrinth
         if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
@@ -177,14 +162,7 @@ jobs:
           MODRINTH_TOKEN: ${{ steps.token.outputs.value }}
         run: |
           set -euo pipefail
-          PROJECT_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
-          STATUS=$(printf '%s' "${PROJECT_JSON}" | jq -r '.status // empty' 2>/dev/null || true)
-          if [ -z "${STATUS}" ]; then
-            echo "::error::Could not read the Modrinth project ${MODRINTH_PROJECT_ID}: ${PROJECT_JSON}"
-            exit 1
-          fi
-          echo "Modrinth project status: ${STATUS}"
-          if [ "${STATUS}" = "draft" ]; then
+          submit_project() {
             HTTP_CODE=$(curl -sS -o /tmp/modrinth-submit.out -w "%{http_code}" -X PATCH "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" \
               -H "Authorization: ${MODRINTH_TOKEN}" \
               -H "Content-Type: application/json" \
@@ -194,6 +172,22 @@ jobs:
               exit 1
             fi
             echo "Submitted the Modrinth project for review."
+          }
+          if [ "${CREATED_PROJECT:-false}" = "true" ]; then
+            echo "This run created the draft project."
+            submit_project
+            exit 0
+          fi
+          PROJECT_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
+          STATUS=$(printf '%s' "${PROJECT_JSON}" | jq -r '.status // empty' 2>/dev/null || true)
+          if [ "${STATUS}" = "draft" ]; then
+            echo "Modrinth project status: draft"
+            submit_project
+          elif [ -n "${STATUS}" ]; then
+            echo "Modrinth project status: ${STATUS}. No review submission needed."
+          else
+            echo "Could not read the project status (a draft without PROJECT_READ is not visible); trying to submit it for review."
+            submit_project
           fi
 
       - name: Dry-run Modrinth upload

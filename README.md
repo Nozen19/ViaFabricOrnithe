@@ -158,16 +158,16 @@ Two workflows are included:
 
 To enable automatic Modrinth publishing:
 
-1. Create a Modrinth personal access token with the `PROJECT_CREATE`, `PROJECT_WRITE`, `VERSION_CREATE`, and `PROJECT_READ` scopes. (`USER_READ` lets the workflow find the token's account when `MODRINTH_PROJECT_ID` is not set.)
+1. Create a Modrinth personal access token with the `PROJECT_CREATE`, `PROJECT_READ`, `PROJECT_WRITE`, and `VERSION_CREATE` scopes (`PROJECT_READ` lets the workflow see a draft project by slug and read its status).
 2. Add the repository secret `MODRINTH_TOKEN` under Settings, Secrets and variables, Actions.
-3. The workflow looks for a project with slug `viafabricornithe` on the token's account. If the account has no Modrinth project yet, run Actions, Publish to Modrinth, Run workflow with `create_project=true`: this creates the draft project from `MODRINTH.md` with source links, then the version uploads add the `ornithe` loader, the game versions, and the jars. To publish to a different project, or when the account has other projects, set the repository secret `MODRINTH_PROJECT_ID` (or the manual `project_id` input) to the project ID or slug.
+3. The workflow uses the project with slug `viafabricornithe` (or the manual `project_id` input / repository secret `MODRINTH_PROJECT_ID`, if set). If that project does not exist yet, run Actions, Publish to Modrinth, Run workflow with `create_project=true`: this creates the draft project from `MODRINTH.md` with source links, then the version uploads add the `ornithe` loader, the game versions, and the jars. To publish to a project with another slug, set `project_id` or `MODRINTH_PROJECT_ID`.
 4. After a live run uploads the versions, the workflow submits a draft project for Modrinth review.
 5. Bump `version` in `gradle.properties`, add a `## <version>` section at the top of `CHANGELOG.md`, commit, and publish a GitHub Release.
 
 Manual run inputs:
 
-- `dry_run=true` builds the upload files and does not upload versions or change Modrinth. If `MODRINTH_TOKEN` is set, the log lists the token account and its projects.
-- `create_project=true` creates the draft Modrinth project from `MODRINTH.md` when the token account has no project yet (live runs only).
+- `dry_run=true` builds the upload files and does not upload versions or change Modrinth.
+- `create_project=true` creates the draft Modrinth project from `MODRINTH.md` when slug `viafabricornithe` is not found (live runs only).
 - `project_id=<id-or-slug>` publishes to that Modrinth project for this run.
 
 The publish workflow runs `./gradlew publishModrinthAll`, which uploads in order:
