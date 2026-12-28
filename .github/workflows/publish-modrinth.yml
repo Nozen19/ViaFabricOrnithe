@@ -24,8 +24,6 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    env:
-      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,8 +48,30 @@ jobs:
       - name: Build and test all three ports
         run: ./gradlew build --no-daemon --console=plain
 
+      - name: Prepare Modrinth token
+        id: token
+        env:
+          RAW_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          CLEAN=$(printf '%s' "${RAW_TOKEN:-}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          case "${CLEAN}" in
+            \"*\"|\'*\')
+              CLEAN="${CLEAN#?}"
+              CLEAN="${CLEAN%?}"
+              ;;
+          esac
+          case "${CLEAN}" in
+            "Bearer "*|"bearer "*) CLEAN="${CLEAN#* }" ;;
+          esac
+          if [ -n "${RAW_TOKEN:-}" ] && [ "${CLEAN}" != "${RAW_TOKEN}" ]; then
+            echo "Removed whitespace, quotes, or a Bearer prefix from MODRINTH_TOKEN."
+          fi
+          echo "value=${CLEAN}" >> "${GITHUB_OUTPUT}"
+
       - name: Resolve Modrinth project
         env:
+          MODRINTH_TOKEN: ${{ steps.token.outputs.value }}
           CONFIGURED_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
           PROJECT_OVERRIDE: ${{ inputs.project_id || '' }}
           CREATE_PROJECT: ${{ inputs.create_project || 'false' }}
@@ -91,7 +111,7 @@ jobs:
           USER_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" https://api.modrinth.com/v2/user || true)
           USER_ID=$(printf '%s' "${USER_JSON}" | jq -r '.id // empty' 2>/dev/null || true)
           if [ -z "${USER_ID}" ]; then
-            warn_or_fail "Could not read the Modrinth account for MODRINTH_TOKEN: ${USER_JSON}"
+            warn_or_fail "Modrinth rejected MODRINTH_TOKEN: ${USER_JSON}. Replace the repository secret with a new personal access token from https://modrinth.com/settings/account with the PROJECT_CREATE, PROJECT_WRITE, VERSION_CREATE and PROJECT_READ scopes."
           fi
           USERNAME=$(printf '%s' "${USER_JSON}" | jq -r '.username')
           echo "Token account: ${USERNAME} (${USER_ID})"
@@ -147,10 +167,14 @@ jobs:
 
       - name: Publish to Modrinth
         if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
+        env:
+          MODRINTH_TOKEN: ${{ steps.token.outputs.value }}
         run: ./gradlew publishModrinthAll --no-daemon --no-parallel --console=plain
 
       - name: Submit Modrinth project for review
         if: ${{ github.event_name == 'release' || inputs.dry_run != 'true' }}
+        env:
+          MODRINTH_TOKEN: ${{ steps.token.outputs.value }}
         run: |
           set -euo pipefail
           PROJECT_JSON=$(curl -sS -H "Authorization: ${MODRINTH_TOKEN}" "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}" || true)
