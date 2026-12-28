@@ -1,0 +1,30 @@
+{
+	"schemaVersion": 1,
+	"id": "viafabricplus",
+	"version": "${version}",
+	"name": "ViaFabricPlus",
+	"description": "An unofficial port of ViaFabricPlus to Minecraft 1.8.9 on Ornithe. Version selection, per-server version overrides, and ViaFabricPlus settings for legacy multiplayer.",
+	"authors": [
+		"ViaFabricPlus contributors",
+		"Ornithe 1.8.9 port contributors"
+	],
+	"contact": {
+		"homepage": "https://github.com/ViaVersion/ViaFabricPlus",
+		"sources": "https://github.com/Nozen19/ViaFabricOrnithe"
+	},
+	"license": "GPL-3.0-only",
+	"icon": "assets/viafabricplus/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.viaversion.viafabricplus.ViaFabricPlus"
+		]
+	},
+	"mixins": [
+		"viafabricplus.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.14.19",
+		"minecraft": "1.8.9"
+	}
+}

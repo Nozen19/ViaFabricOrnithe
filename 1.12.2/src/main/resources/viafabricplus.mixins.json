@@ -1,0 +1,24 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.viaversion.viafabricplus.mixin",
+	"compatibilityLevel": "JAVA_8",
+	"mixins": [
+	],
+	"client": [
+		"ConnectScreenMixin",
+		"FontAccessor",
+		"GuiConnectingThreadMixin",
+		"MinecraftAccessor",
+		"MultiplayerScreenAccessor",
+		"MultiplayerScreenMixin",
+		"ScreenAccessor",
+		"ServerListEntryMixin",
+		"TitleScreenMixin"
+	],
+	"server": [
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -1,0 +1,73 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version '1.17.13'
+	id 'ploceus' version '1.17.4'
+	id 'me.modmuss50.mod-publish-plugin' version '2.1.1'
+}
+
+base {
+	archivesName = rootProject.archives_base_name
+}
+
+ploceus {
+	setIntermediaryGeneration(2)
+}
+
+dependencies {
+	minecraft 'com.mojang:minecraft:1.12.2'
+	mappings ploceus.mcpMappings('stable', '1.12', '39')
+	modImplementation "net.fabricmc:fabric-loader:${rootProject.ornithe_loader_version}"
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+sourceSets {
+	main {
+		java {
+			srcDirs = ['src/main/java', '../shared/src/main/java', '../shared-ui/src/main/java']
+		}
+		resources {
+			srcDirs = ['src/main/resources', '../shared/src/main/resources']
+		}
+	}
+	test {
+		java {
+			srcDirs = ['../shared/src/test/java']
+		}
+	}
+}
+
+test {
+	useJUnitPlatform()
+	def viaProxyJar = System.getenv('VFP_VIAPROXY_JAR')
+	if (viaProxyJar != null && !viaProxyJar.isEmpty()) {
+		systemProperty 'vfp.viaproxy.jar', viaProxyJar
+	}
+	def downloadTest = System.getenv('VFP_TEST_DOWNLOAD')
+	if (downloadTest != null && !downloadTest.isEmpty()) {
+		systemProperty 'vfp.download', downloadTest
+	}
+	testLogging {
+		events 'passed', 'skipped', 'failed'
+		exceptionFormat 'full'
+	}
+}
+
+publishMods {
+	// remapJar writes the remapped release jar to build/libs; jar is the dev jar.
+	file = remapJar.archiveFile
+	changelog = rootProject.ext.getLatestChangelog()
+	type = project.version.toString().contains('beta') ? BETA : STABLE
+	version = project.version.toString().replace('+', '-')
+	displayName = "ViaFabricPlus ${rootProject.ext.baseVersion} for Minecraft 1.12.2 (Ornithe)"
+	modLoaders.add('ornithe')
+	dryRun = !rootProject.ext.modrinthToken.isPresent()
+		|| providers.gradleProperty('modrinthDryRun').orNull() == 'true'
+
+	modrinth('modrinth1122') {
+		projectId = rootProject.ext.modrinthProjectId.orElse('')
+		accessToken = rootProject.ext.modrinthToken.orElse('')
+		additionalFiles.from(sourcesJar.archiveFile)
+		minecraftVersions.add('1.12.2')
+	}
+}

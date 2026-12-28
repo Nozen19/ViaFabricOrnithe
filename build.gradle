@@ -1,0 +1,211 @@
+plugins {
+	id 'java'
+	id 'net.fabricmc.fabric-loom-remap' version '1.17.13'
+	id 'ploceus' version '1.17.4'
+	id 'me.modmuss50.mod-publish-plugin' version '2.1.1'
+}
+
+base {
+	archivesName = project.archives_base_name
+}
+def baseVersion = project.version.toString()
+ext.baseVersion = baseVersion
+version = "${baseVersion}+mc${project.minecraft_version}"
+group = project.maven_group
+
+ploceus {
+	setIntermediaryGeneration(2)
+}
+
+repositories {
+	mavenLocal()
+	maven { url = 'https://maven.glass-launcher.net/releases/' } // biny mappings
+	mavenCentral()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// These must stay before the mappings dependency so Ploceus sees them while
+	// it builds the remapped game jar.
+	clientExceptions ploceus.raven(project.client_raven_build, 'client')
+	serverExceptions ploceus.raven(project.server_raven_build, 'server')
+	clientSignatures ploceus.sparrow(project.client_sparrow_build, 'client')
+	serverSignatures ploceus.sparrow(project.server_sparrow_build, 'server')
+	clientNests "net.glasslauncher:biny-nests:b1.7.3-client+build.${project.biny_nests_build}"
+	serverNests "net.glasslauncher:biny-nests:b1.7.3-server+build.${project.biny_nests_build}"
+
+	mappings ploceus.mappings("net.glasslauncher:biny-ornithe:b1.7.3+build.${project.biny_mappings}:mergedv2")
+
+	ploceus.dependOsl(project.osl_version)
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+test {
+	useJUnitPlatform()
+	def viaProxyJar = System.getenv('VFP_VIAPROXY_JAR')
+	if (viaProxyJar != null && !viaProxyJar.isEmpty()) {
+		systemProperty 'vfp.viaproxy.jar', viaProxyJar
+	}
+	def downloadTest = System.getenv('VFP_TEST_DOWNLOAD')
+	if (downloadTest != null && !downloadTest.isEmpty()) {
+		systemProperty 'vfp.download', downloadTest
+	}
+	testLogging {
+		events 'passed', 'skipped', 'failed'
+		exceptionFormat 'full'
+	}
+}
+
+processResources {
+	inputs.property 'version', version
+
+	filesMatching('fabric.mod.json') {
+		expand 'version': version
+	}
+}
+
+tasks.matching { it.name == 'sourcesJar' }.configureEach {
+	// Keep the embedded third-party plugin out of the sources archive.
+	exclude 'assets/viafabricplus/bridge/**'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.encoding = 'UTF-8'
+	it.options.release = 21
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+	withSourcesJar()
+}
+
+jar {
+	from('LICENSE') {
+		rename { "${it}_${base.archivesName.get()}" }
+	}
+	from('THIRD_PARTY_NOTICES.md')
+}
+
+// Shared configuration for the Ornithe 1.8.9 and 1.12.2 subprojects.
+// Each version is a standalone subproject because it uses its own Minecraft
+// mappings and Fabric Loader dependency. Both include the shared/ and
+// shared-ui/ source folders directly.
+subprojects {
+	apply plugin: 'java'
+
+	group = project.maven_group
+	version = "${baseVersion}+mc${project.name}"
+
+	repositories {
+		mavenLocal()
+		maven { url = 'https://maven.glass-launcher.net/releases/' }
+		maven { url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.ornithemc.net/releases' }
+		maven { url = 'https://maven.ornithemc.net/snapshots' }
+		mavenCentral()
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.encoding = 'UTF-8'
+	}
+
+	java {
+		sourceCompatibility = JavaVersion.VERSION_1_8
+		targetCompatibility = JavaVersion.VERSION_1_8
+		toolchain.languageVersion = JavaLanguageVersion.of(8)
+		withSourcesJar()
+	}
+
+	processResources {
+		inputs.property 'version', project.version
+
+		filesMatching('fabric.mod.json') {
+			expand 'version': project.version
+		}
+	}
+
+	jar {
+		from(rootProject.file('LICENSE')) {
+			rename { "${it}_${project.base.archivesName.get()}" }
+		}
+		from(rootProject.file('THIRD_PARTY_NOTICES.md'))
+	}
+}
+
+// Modrinth publishing. Set MODRINTH_TOKEN (or the modrinthApiToken Gradle
+// property) and MODRINTH_PROJECT_ID (or the modrinthId Gradle property).
+// Without a token the publish tasks only dry-run and copy the files into
+// build/publishMods/ for checking.
+ext.modrinthToken = providers.environmentVariable('MODRINTH_TOKEN')
+		.orElse(providers.gradleProperty('modrinthApiToken'))
+ext.modrinthProjectId = providers.environmentVariable('MODRINTH_PROJECT_ID')
+		.orElse(providers.gradleProperty('modrinthId'))
+
+ext.getLatestChangelog = {
+	File changelogFile = file("${rootDir}/CHANGELOG.md")
+	if (!changelogFile.isFile()) {
+		return ""
+	}
+	Collection<String> lines = changelogFile.readLines()
+	String changelog = ""
+	Boolean atSegment = false
+	for (String line : lines) {
+		if (line.startsWith("## ")) {
+			if (atSegment) {
+				break
+			}
+			atSegment = true
+		}
+		if (atSegment) {
+			changelog += "$line\n"
+		}
+	}
+	return changelog.trim()
+}
+
+publishMods {
+	// remapJar writes the remapped release jar to build/libs; jar is the dev jar.
+	file = remapJar.archiveFile
+	changelog = rootProject.ext.getLatestChangelog()
+	type = project.version.toString().contains('beta') ? BETA : STABLE
+	version = project.version.toString().replace('+', '-')
+	displayName = "ViaFabricPlus ${baseVersion} for Minecraft Beta 1.7.3 (Ornithe)"
+	modLoaders.add('ornithe')
+	dryRun = !rootProject.ext.modrinthToken.isPresent()
+		|| providers.gradleProperty('modrinthDryRun').orNull() == 'true'
+
+	modrinth('modrinthBeta173') {
+		projectId = rootProject.ext.modrinthProjectId.orElse('')
+		accessToken = rootProject.ext.modrinthToken.orElse('')
+		additionalFiles.from(sourcesJar.archiveFile)
+		minecraftVersions.add('b1.7.3')
+	}
+}
+
+tasks.register('publishModrinthAll') {
+	group = 'publishing'
+	description = 'Publishes the Beta 1.7.3, 1.8.9 and 1.12.2 jars to Modrinth in order.'
+	dependsOn 'publishModrinthBeta173', ':1.8.9:publishModrinth189', ':1.12.2:publishModrinth1122'
+}
+
+gradle.projectsEvaluated {
+	def ordered = [
+		rootProject.tasks.findByName('publishModrinthBeta173'),
+		project(':1.8.9').tasks.findByName('publishModrinth189'),
+		project(':1.12.2').tasks.findByName('publishModrinth1122')
+	].findAll { it != null }
+	for (int i = 1; i < ordered.size(); i++) {
+		ordered[i].mustRunAfter(ordered[i - 1])
+	}
+	ordered.each { publishTask ->
+		publishTask.doLast {
+			// Keep the Modrinth version order stable between uploads.
+			sleep(2000)
+		}
+	}
+}

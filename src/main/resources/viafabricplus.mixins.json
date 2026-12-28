@@ -1,0 +1,21 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.viaversion.viafabricplus.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+	],
+	"client": [
+		"ClientNetworkHandlerMixin",
+		"ConnectScreenMixin",
+		"MultiplayerScreenMixin",
+		"ScreenAccessor",
+		"TexturePacksMixin",
+		"TitleScreenMixin"
+	],
+	"server": [
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
