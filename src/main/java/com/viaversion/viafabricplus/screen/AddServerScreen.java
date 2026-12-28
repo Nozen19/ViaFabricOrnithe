@@ -272,7 +272,8 @@ public final class AddServerScreen extends Screen {
 		final int versionColor;
 		if (override != null) {
 			versionHint = I18n.get("base.viafabricplus.bridge_required", override.displayName());
-			versionColor = override.isNative() ? 0x80FF80 : 0xFFD700;
+			versionColor = override.isNative() && !ViaFabricPlus.get().settings().general().onlineMode.isActive()
+				? 0x80FF80 : 0xFFD700;
 		} else {
 			versionHint = I18n.get("base.viafabricplus.global_version", global.displayName());
 			versionColor = 0xA0A0A0;

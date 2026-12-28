@@ -56,9 +56,9 @@
 	"protocol_selection.viafabricplus.tab.classic": "Classic",
 	"protocol_selection.viafabricplus.tab.april_fools": "April",
 
-	"general_settings.viafabricplus.auto_download_bridge": "Download ViaProxy bridge automatically",
-	"general_settings.viafabricplus.online_mode": "Online mode: use Microsoft account for bridged servers",
-	"general_settings.viafabricplus.beta_craft_authentication": "BetaCraft authentication (Classic online servers)",
+	"general_settings.viafabricplus.auto_download_bridge": "Auto-download ViaProxy bridge",
+	"general_settings.viafabricplus.online_mode": "Online mode (Microsoft account)",
+	"general_settings.viafabricplus.beta_craft_authentication": "BetaCraft authentication",
 	"general_settings.viafabricplus.bridge_connect_timeout": "Bridge start timeout",
 	"visual_settings.viafabricplus.show_selected_version": "Show target version on Multiplayer screen",
 	"visual_settings.viafabricplus.show_title_button": "Show ViaFabricPlus button on Title screen",

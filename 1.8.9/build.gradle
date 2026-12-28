@@ -61,12 +61,11 @@ publishMods {
 	version = project.version.toString().replace('+', '-')
 	displayName = "ViaFabricPlus ${rootProject.ext.baseVersion} for Minecraft 1.8.9 (Ornithe)"
 	modLoaders.add('ornithe')
-	dryRun = !rootProject.ext.modrinthToken.isPresent()
-		|| providers.gradleProperty('modrinthDryRun').orNull() == 'true'
+	dryRun = rootProject.ext.modrinthDryRun
 
 	modrinth('modrinth189') {
-		projectId = rootProject.ext.modrinthProjectId.orElse('')
-		accessToken = rootProject.ext.modrinthToken.orElse('')
+		projectId.set(rootProject.ext.modrinthProjectId)
+		accessToken.set(rootProject.ext.modrinthToken)
 		additionalFiles.from(sourcesJar.archiveFile)
 		minecraftVersions.add('1.8.9')
 	}

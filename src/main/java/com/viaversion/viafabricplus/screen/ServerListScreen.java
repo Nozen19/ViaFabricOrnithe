@@ -289,7 +289,8 @@ public final class ServerListScreen extends Screen {
 			final ProtocolVersion override = ViaFabricPlus.get().versions().byName(server.version());
 			if (override != null) {
 				versionText = I18n.get("base.viafabricplus.server_version", override.displayName());
-				versionColor = override.isNative() ? 0x80FF80 : 0xFFD700;
+				versionColor = override.isNative() && !ViaFabricPlus.get().settings().general().onlineMode.isActive()
+					? 0x80FF80 : 0xFFD700;
 			} else {
 				versionText = I18n.get("base.viafabricplus.global_version", global.displayName());
 				versionColor = 0xA0A0A0;

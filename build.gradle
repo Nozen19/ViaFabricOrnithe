@@ -139,12 +139,18 @@ subprojects {
 
 // Modrinth publishing. Set MODRINTH_TOKEN (or the modrinthApiToken Gradle
 // property) and MODRINTH_PROJECT_ID (or the modrinthId Gradle property).
-// Without a token the publish tasks only dry-run and copy the files into
-// build/publishMods/ for checking.
-ext.modrinthToken = providers.environmentVariable('MODRINTH_TOKEN')
+// Without a token, or with -PmodrinthDryRun=true, the publish tasks only
+// dry-run and copy the files into build/publishMods/ for checking.
+def modrinthToken = providers.environmentVariable('MODRINTH_TOKEN')
 		.orElse(providers.gradleProperty('modrinthApiToken'))
-ext.modrinthProjectId = providers.environmentVariable('MODRINTH_PROJECT_ID')
+		.orElse('')
+def modrinthProjectId = providers.environmentVariable('MODRINTH_PROJECT_ID')
 		.orElse(providers.gradleProperty('modrinthId'))
+		.orElse('')
+ext.modrinthToken = modrinthToken
+ext.modrinthProjectId = modrinthProjectId
+ext.modrinthDryRun = modrinthToken.get().trim().isEmpty()
+		|| providers.gradleProperty('modrinthDryRun').getOrElse('false') == 'true'
 
 ext.getLatestChangelog = {
 	File changelogFile = file("${rootDir}/CHANGELOG.md")
@@ -176,12 +182,11 @@ publishMods {
 	version = project.version.toString().replace('+', '-')
 	displayName = "ViaFabricPlus ${baseVersion} for Minecraft Beta 1.7.3 (Ornithe)"
 	modLoaders.add('ornithe')
-	dryRun = !rootProject.ext.modrinthToken.isPresent()
-		|| providers.gradleProperty('modrinthDryRun').orNull() == 'true'
+	dryRun = rootProject.ext.modrinthDryRun
 
 	modrinth('modrinthBeta173') {
-		projectId = rootProject.ext.modrinthProjectId.orElse('')
-		accessToken = rootProject.ext.modrinthToken.orElse('')
+		projectId.set(rootProject.ext.modrinthProjectId)
+		accessToken.set(rootProject.ext.modrinthToken)
 		additionalFiles.from(sourcesJar.archiveFile)
 		minecraftVersions.add('b1.7.3')
 	}

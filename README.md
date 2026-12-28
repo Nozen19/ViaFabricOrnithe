@@ -112,14 +112,15 @@ ViaProxy translates between the native client version and the target server vers
 Online mode is off by default. To join online-mode servers through the bridge:
 
 1. Open Settings, then Microsoft Account. Press `Log in with Microsoft`, then `Open Link`, and sign in. The account is stored by ViaProxy in `config/viafabricplus/bridge/saves.json`.
-2. Turn on "Online mode" in General settings. Turn on `VFP` and join the server.
+2. Turn on "Online mode" in General settings. Press `VFP` (or open Multiplayer) and join the server.
 
 Notes:
 
 - The client-to-ViaProxy connection is offline. ViaProxy handles backend authentication with your Microsoft account, so the game version in use (including Beta 1.7.3 and 1.8.9) does not need modern session support.
-- **BetaCraft authentication** (General settings, on by default) passes `--betacraft-auth` to ViaProxy when online mode uses an account. ViaProxy then uses BetaCraft authentication to join online-mode Classic servers.
-- **Native Beta 1.7.3:** With online mode on, the connection goes through ViaProxy with backend version `b1.7-b1.7.3`. A native Beta 1.7.3 online-mode server only accepts this if it accepts modern session authentication (for example through a BetaCraft proxy server). The official legacy authentication endpoints are no longer available.
-- **Native 1.8.9 / 1.12.2:** These connections stay direct and use the vanilla client's own session, regardless of the online mode setting.
+- **BetaCraft authentication** (General settings, on by default) passes `--betacraft-auth` to ViaProxy when online mode uses an account. In ViaProxy 3.5.1 this flag affects Classic servers only: ViaProxy uses BetaCraft's mppass for Classic 0.28-0.30 online-mode servers. It does not add legacy authentication for Beta, Alpha, or release-era servers.
+- **Bridged servers (all game versions):** When online mode is on, ViaProxy authenticates to the backend with modern Microsoft session authentication (`joinServer`). This works with servers that accept modern sessions, including through a proxy. Vanilla old servers that check the old official legacy authentication endpoints are not expected to work, because those endpoints are no longer available.
+- **Native Beta 1.7.3:** With online mode on, the connection goes through ViaProxy with backend version `b1.7-b1.7.3` and the same modern session authentication. A vanilla Beta 1.7.3 online-mode server is not expected to accept it. Use offline-mode servers for native Beta 1.7.3 play.
+- **Native 1.8.9 / 1.12.2:** These connections stay direct and use the vanilla client's own session, regardless of the online mode setting. Online-mode 1.8.9 and 1.12.2 servers work through the vanilla client's normal session.
 - Online mode applies to all connections, including offline-mode servers. If you join offline-mode servers and do not need authenticated joins, turn online mode off. In particular, with online mode on, a Beta 1.7.3 native connection needs a logged-in Microsoft account.
 
 ## Files
@@ -141,7 +142,7 @@ If settings JSON is corrupt, the port falls back to defaults. A saved target ver
 - The ports do not contain ViaVersion or ViaFabricPlus's in-process translators. Cross-version play depends entirely on the external ViaProxy process and its add-ons, so their supported version behavior and bugs apply.
 - Beta 1.7.3 has no vanilla saved-server list. Its `Servers` screen replaces it, and its entries are not shared with modern Minecraft server lists.
 - Online mode requires a successful Microsoft device-code login. Native 1.8.9/1.12.2 connections are not affected and use the vanilla client's own session.
-- Native Beta 1.7.3 online-mode servers are only reachable when the server accepts modern session joins (for example a BetaCraft proxy). This route was not tested against a real online-mode Beta 1.7.3 server.
+- Online-mode support for bridged old servers uses modern Microsoft session authentication in ViaProxy. Vanilla Beta, Alpha, and early-release servers that check the old official authentication endpoints are not expected to work, and the native Beta 1.7.3 online route has the same limit. BetaCraft authentication in ViaProxy 3.5.1 only covers Classic servers. None of these online joins was tested against a real remote server.
 - `auto` lets ViaProxy detect the server version. Use an explicit version for servers that ViaProxy cannot auto-detect, especially old servers.
 - Bedrock is not offered in the version list. April Fools versions are listed from the upstream metadata and depend on ViaProxy for actual translation.
 - First-time download needs internet access to GitHub. If GitHub is unreachable, put `ViaProxy-3.5.1.jar` manually in `config/viafabricplus/bridge/`. The checksum must match, otherwise the jar is rejected.
@@ -186,12 +187,13 @@ Checks run on this project:
 - Integration tests that start real ViaProxy 3.5.1 (Beta 1.7.3 with the embedded Beta2Release plugin, and the 1.8.9/1.12.2 shared core), confirm the local bridge port becomes reachable, request a Microsoft device-code link and code, and cancel login. A live download test of ViaProxy 3.5.1 from GitHub passed with SHA-256 verification and reusable cache.
 - A unit test confirming that with online mode on, native Beta 1.7.3 resolves through the bridge and reports a missing Microsoft account instead of connecting directly.
 - Inspection of the built jars: accessor field names, redirect targets, and mixin method names are remapped to Ornithe Gen2 intermediary names; `fabric.mod.json` carries `1.0.0+mcb1.7.3`, `1.0.0+mc1.8.9`, and `1.0.0+mc1.12.2`; metadata, language files, license, and notices are included; the Beta 1.7.3 jar contains the embedded plugin and texture pack and the 1.8.9/1.12.2 jars do not.
-- Development client runs from earlier work on the same code base:
+- Development client runs from earlier work on the same code base (before the General settings row, version-picker footer, compact settings layout, and native badge color changes in this release):
   - Beta 1.7.3: Title, version, settings, and servers screens rendered; a saved server with override `1.20.3-1.20.4` joined through the bridge; Beta2Release accepted the Beta 1.7.3 client and translated to 1.12.2 and then 1.20.3-1.20.4; a local dummy backend received a 1.20.3-1.20.4 handshake and login start; the Connect screen showed the ViaProxy ready status; the modern texture pack was installed and toggled in the resource manager; Microsoft login started and Cancel Login ended it.
   - 1.8.9 and 1.12.2 (Java 8 game runtime): Title, version, settings, and Multiplayer screens rendered with the `VFP`/`Version` buttons, footer version, and `VFP: 1.20.3-1.20.4` badge; joining a saved server with that override started ViaProxy on Java 21 and logged `[1.8.x <-> 1.20.3-1.20.4]` and `[1.12.2 <-> 1.20.3-1.20.4]`; a local dummy backend received a protocol 765 handshake and login start for both ports.
-- The Modrinth publish tasks run in dry-run mode and produce the upload files (see the check log in the release notes or the Actions dry run).
+- The Modrinth publish tasks ran in dry-run mode without credentials, and again with dummy `MODRINTH_TOKEN`/`MODRINTH_PROJECT_ID` values plus `-PmodrinthDryRun=true`. Both runs produced the upload files (release jars identical to `build/libs`, plus sources jars) for all three versions, in order.
+- The GitHub Actions Build workflow builds, tests, and uploads all three jars on pushes to `main`.
 
-Not verified interactively: saving a server with text input in the running client, a full join and play session on a real remote server, completing Microsoft sign-in and joining a real online-mode server (including a BetaCraft-authenticated Classic server or a native Beta 1.7.3 online-mode server), the built production jars in an external launcher instance, and platforms other than Windows. A real Modrinth upload was not run from this workspace (no token or project ID was provided here); use the workflow dry run and the first release to verify the live upload.
+Not verified interactively: saving a server with text input in the running client, a full join and play session on a real remote server, completing Microsoft sign-in and joining a real online-mode server (including a BetaCraft-authenticated Classic server or a native Beta 1.7.3 online-mode server), the built production jars in an external launcher instance, and platforms other than Windows. The new General settings row ("BetaCraft authentication"), the shortened setting labels, the compact settings rows, the 1.7.3 version-picker footer change, and the native badge color change were not viewed in a running client; they were checked by compile, tests, and layout calculations only. A real Modrinth upload was not run from this workspace (no token or project ID was provided here); use the Actions dry run and the first release to verify the live upload.
 
 ## License
 

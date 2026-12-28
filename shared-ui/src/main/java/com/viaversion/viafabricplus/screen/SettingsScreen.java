@@ -83,14 +83,16 @@ public final class SettingsScreen extends GuiScreen {
 		this.labelX = 14;
 		this.wrapWidth = Math.max(40, this.valueButtonX - this.labelX - 8);
 
-		int y = 58;
+		// Compact rows (20 px buttons, 1 px gap) keep all six General settings
+		// above the Microsoft Account and Done buttons at 427x240 GUI scale.
+		int y = 54;
 		final List<Setting<?>> settings = groups.get(this.groupIndex).settings();
 		for (int i = 0; i < settings.size(); i++) {
 			final Setting<?> setting = settings.get(i);
 			final String label = setting.displayName();
 			final int textWidth = this.font().getStringWidth(label);
 			final int lines = Math.max(1, (textWidth + this.wrapWidth - 1) / this.wrapWidth);
-			final int height = Math.max(24, lines * 10 + 8);
+			final int height = Math.max(20, lines * 10 + 6);
 			this.rowY.add(y);
 			this.rowHeight.add(height);
 
@@ -102,7 +104,7 @@ public final class SettingsScreen extends GuiScreen {
 				20,
 				setting.displayValue()
 			));
-			y += height + 2;
+			y += height + 1;
 		}
 
 		if ("general".equals(groups.get(this.groupIndex).key())) {
